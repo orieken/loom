@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -454,5 +455,53 @@ func TestFinishNoneShipsAndKeepsTheWorktree(t *testing.T) {
 	factory.assertPhase("alpha", PhaseShipped)
 	if _, err := os.Stat(factory.orders()["alpha"].Claim.Worktree); err != nil {
 		t.Errorf("finish: none removed the worktree a human was meant to take over: %v", err)
+	}
+}
+
+// Raising only the budget keeps the claim snapshot byte for byte, so the
+// run's spec digest holds and its completed stages are not re-run.
+func TestRaisingOnlyTheBudgetKeepsTheClaimSnapshot(t *testing.T) {
+	factory := newTestFactory(t, orderSpec{id: "alpha"})
+	factory.launcher.script("alpha", run{code: exitBudget, state: budgetState})
+	factory.tick()
+	factory.tick()
+	snapshotPath := filepath.Join(factory.supervisor.config.Layout.WorktreePath("alpha"), ClaimPath("alpha"))
+	before, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raised := strings.Replace(orderSpec{id: "alpha"}.text(), "max-usd: 10", "max-usd: 25", 1)
+	writeTestFile(t, filepath.Join(factory.root, IntakeDir, "alpha.md"), raised)
+	runGit(t, factory.root, "commit", "-qam", "raise the budget")
+	factory.tick()
+
+	after, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("a budget-only edit rewrote the claim snapshot:\nbefore %q\nafter  %q", before, after)
+	}
+	if launches := factory.launcher.launchesOf("alpha"); !hasArg(launches[len(launches)-1].Args, "--max-usd", "25") {
+		t.Errorf("launches = %v, want the raised budget passed as a flag", launches)
+	}
+}
+
+// Any other edit is a spec change: the snapshot takes the new content.
+func TestEditingTheBodyRewritesTheClaimSnapshot(t *testing.T) {
+	factory := newTestFactory(t, orderSpec{id: "alpha"})
+	factory.launcher.script("alpha", run{code: exitBudget, state: budgetState})
+	factory.tick()
+	factory.tick()
+
+	edited := orderSpec{id: "alpha"}.text() + "\nA new acceptance criterion.\n"
+	writeTestFile(t, filepath.Join(factory.root, IntakeDir, "alpha.md"), edited)
+	runGit(t, factory.root, "commit", "-qam", "change the spec")
+	factory.tick()
+
+	snapshot, err := os.ReadFile(filepath.Join(factory.supervisor.config.Layout.WorktreePath("alpha"), ClaimPath("alpha")))
+	if err != nil || !strings.Contains(string(snapshot), "A new acceptance criterion.") {
+		t.Errorf("claim snapshot = %q, %v; want the edited order", snapshot, err)
 	}
 }

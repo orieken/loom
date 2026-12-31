@@ -243,6 +243,9 @@ func (s *Supervisor) writeSnapshot(order *OrderState) error {
 		return fmt.Errorf("read %s at %s for the claim snapshot: %w", order.Claim.OrderPath, order.Claim.SourceCommit, err)
 	}
 	path := filepath.Join(order.Claim.Worktree, ClaimPath(order.ID))
+	if existing, readErr := os.ReadFile(path); readErr == nil && keepsSnapshot(existing, content) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create claims directory: %w", err)
 	}
