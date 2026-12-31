@@ -60,7 +60,7 @@ func (s *Supervisor) pendingWork(orders map[string]*OrderState, committed Intake
 		}
 	}
 	for _, candidate := range committed.Orders {
-		if s.isClaimable(candidate, orders) {
+		if s.isClaimable(candidate, orders, committed.Commit) {
 			pending = append(pending, s.claimWork(candidate, committed))
 		}
 	}
@@ -81,11 +81,11 @@ func before(left, right work) bool {
 	return left.id < right.id
 }
 
-// isClaimable: ready and valid, every dependency shipped, and either never
-// claimed or parked and since edited — editing a parked order is how a human
-// clears it (roadmap L3.68).
-func (s *Supervisor) isClaimable(candidate Candidate, orders map[string]*OrderState) bool {
-	if !candidate.IsClaimable() || !dependenciesShipped(candidate.Document.Order, orders) {
+// isClaimable: ready and valid, every dependency landed on the commit
+// intake/ was read at, and either never claimed or parked and since edited —
+// editing a parked order is how a human clears it (roadmap L3.68).
+func (s *Supervisor) isClaimable(candidate Candidate, orders map[string]*OrderState, commit string) bool {
+	if !candidate.IsClaimable() || !s.dependenciesLanded(candidate.Document.Order, orders, commit) {
 		return false
 	}
 	existing, claimed := orders[candidate.ID]
@@ -111,6 +111,37 @@ func dependenciesShipped(order intake.Order, orders map[string]*OrderState) bool
 		}
 	}
 	return true
+}
+
+// dependenciesLanded: every dependency shipped and, when it shipped as a
+// pull request, that pull request merged. Opening a pull request ships an
+// order, but its change reaches the base branch only once a human merges
+// it, and a dependent claimed before then starts from a tree without it.
+func (s *Supervisor) dependenciesLanded(order intake.Order, orders map[string]*OrderState, commit string) bool {
+	if !dependenciesShipped(order, orders) {
+		return false
+	}
+	for _, dependency := range order.DependsOn {
+		if !s.hasLanded(orders[dependency], commit) {
+			return false
+		}
+	}
+	return true
+}
+
+// hasLanded reports whether a shipped order's change is on commit. Only a
+// supervisor-opened pull request can be shipped yet unmerged: `finish: none`
+// and `finish: branch` merge nothing, and a human closing an order by hand
+// vouches that its pull request merged. For that pull request the order's
+// delivery record, which every run writes and the pull request carries, is
+// the evidence: it is on commit only once the pull request merged, however
+// it was merged.
+func (s *Supervisor) hasLanded(order *OrderState, commit string) bool {
+	if order.Claim.Finish != "pr" || order.ClosedByHand {
+		return true
+	}
+	files, err := s.deps.Repository.ListFiles(commit, DeliveryRecordDir(order.ID))
+	return err == nil && len(files) > 0
 }
 
 // continuation is the next step for an order already claimed, if it has

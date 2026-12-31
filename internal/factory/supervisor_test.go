@@ -331,3 +331,71 @@ func TestTheRunStateBelongsToTheRun(t *testing.T) {
 	}
 	_ = orchestrator.RunStateFileName
 }
+
+// A pull request opened ships its order, but its change is on the base
+// branch only once a human merges it. A dependent claimed in between starts
+// from a tree without the change it depends on, so it waits for the merge:
+// the dependency's delivery record arriving on the intake branch.
+func TestADependentOfAPullRequestWaitsUntilThePullRequestMerges(t *testing.T) {
+	factory := newPullRequestDependencyFactory(t)
+	factory.assertPhase("base", PhaseShipped)
+
+	factory.tick()
+	factory.assertPhase("follow", "")
+
+	factory.mergeDeliveryRecord("base")
+	factory.tick()
+	factory.assertPhase("follow", PhaseRunning)
+}
+
+// A human closing an order by hand vouches that its pull request merged, so
+// its dependents start with no delivery record to look for.
+func TestADependentOfAPullRequestClosedByHandStartsWithoutAMerge(t *testing.T) {
+	factory := newTestFactory(t, orderSpec{id: "base", finish: "pr"}, orderSpec{id: "follow", dependsOn: []string{"base"}})
+	factory.launcher.script("base", run{code: exitBudget, state: budgetState})
+	factory.tick()
+	factory.tick()
+	factory.assertPhase("base", PhaseParked)
+
+	closer := Closer{Layout: Layout{Root: factory.root}, Repository: factory.supervisor.deps.Repository}
+	request := ShippedByHand{Order: "base", URL: "https://example.com/pr/1", Approver: "oscar"}
+	if _, err := closer.Close(factory.supervisor.ledger, factory.orders(), request); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	factory.tick()
+	factory.assertPhase("follow", PhaseRunning)
+}
+
+// newPullRequestDependencyFactory ships "base" through both human gates as
+// an opened, unmerged pull request; "follow" depends on it.
+func newPullRequestDependencyFactory(t *testing.T) *testFactory {
+	t.Helper()
+	factory := newTestFactory(t, orderSpec{id: "base", finish: "pr"}, orderSpec{id: "follow", dependsOn: []string{"base"}})
+	origin := t.TempDir()
+	runGit(t, origin, "init", "-q", "--bare")
+	runGit(t, factory.root, "remote", "add", "origin", origin)
+	runGit(t, factory.root, "push", "-q", "origin", "main")
+	factory.launcher.script("base", run{code: exitCompleted, state: func(id string) *orchestrator.RunState {
+		worktree := factory.supervisor.config.Layout.WorktreePath(id)
+		writeTestFile(t, filepath.Join(worktree, DeliveryRecordDir(id), "qa-report.md"), "# QA\n")
+		return completedState(id)
+	}})
+	factory.tick()
+	factory.tick()
+	factory.approve("base", GateCommit)
+	factory.tick()
+	factory.approve("base", GateOpenPR)
+	factory.tick()
+	return factory
+}
+
+// mergeDeliveryRecord lands an order's delivery record on main, locally and
+// on origin, as merging its pull request would.
+func (f *testFactory) mergeDeliveryRecord(id string) {
+	f.t.Helper()
+	writeTestFile(f.t, filepath.Join(f.root, DeliveryRecordDir(id), "qa-report.md"), "# QA\n")
+	runGit(f.t, f.root, "add", DeliveryRecordDir(id))
+	runGit(f.t, f.root, "commit", "-qm", "merge "+id)
+	runGit(f.t, f.root, "push", "-q", "origin", "main")
+}
