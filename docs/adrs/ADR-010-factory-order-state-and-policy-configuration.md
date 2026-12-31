@@ -51,6 +51,13 @@ And one fact makes a cheap option available: `loom run` already turns its first 
 1C is the only option where every guarantee built so far holds unchanged. The executor needs nothing
 new: the snapshot is just the spec path it is given.
 
+**Amendment (2026-12-31): a budget-only edit keeps the snapshot.** A stage derives nothing from the
+budget, because the supervisor passes it to `loom run` as `--max-usd` and `--max-hours`. Before this,
+raising the budget of an order parked on its ceiling rewrote the snapshot. The changed digest made
+every completed stage stale, and the re-run spent the raised budget again. Now the supervisor keeps the
+existing snapshot when the new order differs from it only in the frontmatter `budget:` block. Any
+other edit still replaces the snapshot. `TestRaisingOnlyTheBudgetKeepsTheClaimSnapshot` enforces this.
+
 ## Decision 2 — Where intake lives, and which version the factory reads
 
 **Recommended: 2B.**
