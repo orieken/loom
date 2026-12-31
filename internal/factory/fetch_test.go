@@ -161,3 +161,25 @@ func TestALaterFetchDoesNotMoveARunningOrdersClaimedCommit(t *testing.T) {
 			got, original)
 	}
 }
+
+// An order whose base-branch names the intake branch starts from the fetched
+// ref too, not the person's local branch, which can be behind it — while a
+// pull request still targets the branch by name.
+func TestAClaimBasedOnTheIntakeBranchStartsFromTheFetchedRemoteRef(t *testing.T) {
+	factory := newRemoteTestFactory(t, false)
+	factory.pushOnly(orderSpec{id: "alpha"})
+	factory.tick()
+
+	claim := factory.claimOf("alpha")
+	if claim.BaseBranch != "main" {
+		t.Errorf("BaseBranch = %q, want main, the branch a pull request targets", claim.BaseBranch)
+	}
+	branchCommit, err := worktree.New(claim.Worktree).ResolveCommit(claim.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branchCommit != claim.SourceCommit {
+		t.Errorf("worktree branch %s is at %q, want it to start from the fetched commit %q, not local main",
+			claim.Branch, branchCommit, claim.SourceCommit)
+	}
+}

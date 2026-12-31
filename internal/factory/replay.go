@@ -51,6 +51,9 @@ type OrderState struct {
 	Commit   string
 	Proposal *Proposal
 	URL      string
+	// ClosedByHand marks an order a human shipped with `loom factory close`,
+	// vouching that its pull request merged.
+	ClosedByHand bool
 	// Since is when the order entered its current phase.
 	Since time.Time
 }
@@ -131,11 +134,11 @@ var entryUpdates = map[Event]func(*OrderState, Entry){
 
 // applyShipped carries a hand-closed order's URL onto its state, so `status`
 // shows it the same way a supervisor-opened pull request's URL already
-// does. The supervisor's own ship() appends no URL, so this is a no-op for
-// every EventShipped line it already writes.
+// does, and marks it closed by hand. The supervisor's own ship() appends no
+// URL, so this is a no-op for every EventShipped line it already writes.
 func applyShipped(o *OrderState, e Entry) {
 	if e.URL != "" {
-		o.URL = e.URL
+		o.URL, o.ClosedByHand = e.URL, true
 	}
 }
 

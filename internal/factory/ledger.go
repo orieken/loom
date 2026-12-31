@@ -96,20 +96,25 @@ type Entry struct {
 // Claim is what the supervisor took, recorded so the run can be relaunched
 // and explained without reading the intake file again.
 type Claim struct {
-	SourceCommit string        `json:"sourceCommit"`
-	OrderPath    string        `json:"orderPath"`
-	OrderSHA256  string        `json:"orderSha256"`
-	Plan         string        `json:"plan"`
-	Type         string        `json:"type"`
-	Title        string        `json:"title,omitempty"`
-	Priority     int           `json:"priority"`
-	Created      string        `json:"created"`
-	BaseBranch   string        `json:"baseBranch"`
-	Finish       string        `json:"finish"`
-	Budget       intake.Budget `json:"budget"`
-	ScopePaths   []string      `json:"scopePaths,omitempty"`
-	Branch       string        `json:"branch"`
-	Worktree     string        `json:"worktree"`
+	SourceCommit string `json:"sourceCommit"`
+	OrderPath    string `json:"orderPath"`
+	OrderSHA256  string `json:"orderSha256"`
+	Plan         string `json:"plan"`
+	Type         string `json:"type"`
+	Title        string `json:"title,omitempty"`
+	Priority     int    `json:"priority"`
+	Created      string `json:"created"`
+	BaseBranch   string `json:"baseBranch"`
+	// StartPoint is the ref the worktree branches from when it is not
+	// BaseBranch itself: the fetched remote-tracking ref intake/ was read at,
+	// for an order based on the intake branch. BaseBranch stays the branch
+	// name a pull request targets.
+	StartPoint string        `json:"startPoint,omitempty"`
+	Finish     string        `json:"finish"`
+	Budget     intake.Budget `json:"budget"`
+	ScopePaths []string      `json:"scopePaths,omitempty"`
+	Branch     string        `json:"branch"`
+	Worktree   string        `json:"worktree"`
 }
 
 // Spend is what a run consumed, recorded when a budget parks it (L3.70).
