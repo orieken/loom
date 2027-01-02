@@ -15,12 +15,12 @@ var rootCmd = &cobra.Command{
 	Use:           "loom",
 	Short:         "AI assistant framework installer",
 	Long:          "Loom installs agents, skills, and rules for Claude Code, Cursor, Windsurf, and other AI platforms.",
-	Version:       version,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
 
 func init() {
+	rootCmd.Version = resolveBuildMetadata().version
 	rootCmd.SetVersionTemplate("{{.Version}}\n")
 }
 
