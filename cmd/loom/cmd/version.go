@@ -21,7 +21,8 @@ var versionCmd = &cobra.Command{
 func init() { rootCmd.AddCommand(versionCmd) }
 
 func runVersion(command *cobra.Command, _ []string) error {
-	return writeVersion(command.OutOrStdout(), frameworkFS, version, commit, date)
+	build := resolveBuildMetadata()
+	return writeVersion(command.OutOrStdout(), frameworkFS, build.version, build.commit, build.date)
 }
 
 func writeVersion(writer io.Writer, content platform.Content, binaryVersion, revision, builtAt string) error {
